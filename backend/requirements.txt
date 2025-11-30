@@ -1,0 +1,7 @@
+fastapi
+uvicorn
+simpy
+groq
+pydantic
+python-dotenv
+websockets
