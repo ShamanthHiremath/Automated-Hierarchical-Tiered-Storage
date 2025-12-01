@@ -14,6 +14,12 @@ export interface CanvasConnection {
   to: string
 }
 
+export interface SimulationParams {
+  duration: number // Simulation duration in time units
+  anomalyEnabled: boolean // Chaos mode / anomaly enabled
+  iops?: number // Target IOPS
+}
+
 export interface ScenarioConfig {
   id: string
   name: string
@@ -22,6 +28,7 @@ export interface ScenarioConfig {
   connections: CanvasConnection[]
   supportsChaos: boolean
   iops?: number
+  params?: SimulationParams // Optional custom parameters
 }
 
 export interface DragItem {

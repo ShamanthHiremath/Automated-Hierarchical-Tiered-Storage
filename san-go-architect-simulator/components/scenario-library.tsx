@@ -2,12 +2,13 @@
 
 import { useState, useEffect } from "react"
 import { motion } from "framer-motion"
-import { Play, Activity, AlertTriangle, Zap } from "lucide-react"
+import { Play, Activity, AlertTriangle, Zap, Settings } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { presetScenarios } from "@/lib/scenarios"
-import type { ScenarioConfig } from "@/lib/types"
+import { ScenarioConfigDialog } from "@/components/scenario-config-dialog"
+import type { ScenarioConfig, SimulationParams } from "@/lib/types"
 
 interface ScenarioLibraryProps {
   onLaunch: (config: ScenarioConfig) => void
@@ -27,6 +28,8 @@ const scenarioColors = {
 
 export function ScenarioLibrary({ onLaunch }: ScenarioLibraryProps) {
   const [scenarios, setScenarios] = useState<ScenarioConfig[]>(presetScenarios)
+  const [configDialogOpen, setConfigDialogOpen] = useState(false)
+  const [selectedScenario, setSelectedScenario] = useState<ScenarioConfig | null>(null)
 
   useEffect(() => {
     const fetchPresets = async () => {
@@ -35,32 +38,99 @@ export function ScenarioLibrary({ onLaunch }: ScenarioLibraryProps) {
         if (!response.ok) return
         const data = await response.json()
 
-        const backendScenarios: ScenarioConfig[] = Object.entries(data).map(([name, config]: [string, any]) => {
-          // Simple auto-layout
-          const nodes = config.nodes.map((n: any, i: number) => ({
-            id: n.id,
-            type: n.type,
-            x: (i % 4) * 150 + 50,
-            y: Math.floor(i / 4) * 100 + 50,
-            label: n.id
-          }))
+        // Type mapping from backend to frontend
+        const typeMap: Record<string, string> = {
+          host: "host",
+          switch: "switch",
+          controller: "controller",
+          disk: "ssd-array", // Default disk type to ssd-array
+        }
 
-          const connections = config.links.map((link: [string, string], i: number) => ({
-            id: `conn-${i}`,
-            from: link[0],
-            to: link[1]
-          }))
+        const backendScenarios: ScenarioConfig[] = Object.entries(data)
+          .filter(([name, config]: [string, any]) => {
+            // Validate that config has required fields
+            return config && Array.isArray(config.nodes) && Array.isArray(config.links) && config.nodes.length > 0
+          })
+          .map(([name, config]: [string, any]) => {
+            // Create node ID set for validation
+            const nodeIds = new Set(config.nodes.map((n: any) => n?.id).filter(Boolean))
 
-          return {
-            id: name.toLowerCase().replace(/\s+/g, "-"),
-            name: name,
-            description: `Backend preset: ${name}`,
-            nodes,
-            connections,
-            supportsChaos: config.params.anomaly_enabled,
-            iops: 10000 // Default placeholder
-          }
-        })
+            // Map nodes with type conversion and normalized layout
+            const filteredNodes = config.nodes.filter((n: any) => n && n.id && n.type)
+            const nodeCount = filteredNodes.length
+            
+            // Normalize coordinates to match preset scenarios (x: 0-6, y: 0-2)
+            // Use a layout similar to preset scenarios for consistency
+            const nodes = filteredNodes.map((n: any, i: number) => {
+                const frontendType = typeMap[n.type] || n.type
+                
+                // Create a grid layout that fits within 0-6 x and 0-2 y range
+                // For small topologies, use a horizontal layout
+                let normalizedX: number
+                let normalizedY: number
+                
+                if (nodeCount <= 3) {
+                  // Horizontal layout for small topologies
+                  normalizedX = i * 3 // 0, 3, 6
+                  normalizedY = 1 // Center vertically
+                } else if (nodeCount <= 6) {
+                  // 2-row layout
+                  const cols = 3
+                  const col = i % cols
+                  const row = Math.floor(i / cols)
+                  normalizedX = col * 3 // 0, 3, 6
+                  normalizedY = row * 2 // 0, 2
+                } else {
+                  // Grid layout for larger topologies
+                  const cols = Math.min(4, Math.ceil(Math.sqrt(nodeCount)))
+                  const rows = Math.ceil(nodeCount / cols)
+                  const col = i % cols
+                  const row = Math.floor(i / cols)
+                  normalizedX = cols > 1 ? (col / (cols - 1)) * 6 : 3
+                  normalizedY = rows > 1 ? (row / (rows - 1)) * 2 : 1
+                }
+                
+                return {
+                  id: n.id,
+                  type: frontendType as any,
+                  x: normalizedX,
+                  y: normalizedY,
+                  label: n.id.split("-")[0] || n.id, // Better label
+                }
+              })
+
+            // Map connections and filter out invalid ones
+            const connections = config.links
+              .filter((link: [string, string]) => {
+                return (
+                  Array.isArray(link) &&
+                  link.length === 2 &&
+                  link[0] &&
+                  link[1] &&
+                  nodeIds.has(link[0]) &&
+                  nodeIds.has(link[1])
+                )
+              })
+              .map((link: [string, string], i: number) => ({
+                id: `conn-${i}`,
+                from: link[0],
+                to: link[1],
+              }))
+
+            return {
+              id: name.toLowerCase().replace(/\s+/g, "-"),
+              name: name,
+              description: `Backend preset: ${name} (${nodes.length} nodes, ${connections.length} connections)`,
+              nodes,
+              connections,
+              supportsChaos: config.params?.anomaly_enabled || false,
+              iops: 10000, // Default placeholder
+            }
+          })
+          .filter((scenario: ScenarioConfig) => {
+            // Only include scenarios with valid nodes and connections
+            return scenario.nodes.length > 0
+          })
 
         // Merge with local presets or replace
         setScenarios([...presetScenarios, ...backendScenarios])
@@ -136,27 +206,48 @@ export function ScenarioLibrary({ onLaunch }: ScenarioLibraryProps) {
 
                     {/* Mini Topology Preview */}
                     <div className="h-20 mb-4 rounded-lg bg-secondary/50 border border-border flex items-center justify-center overflow-hidden">
-                      <div className="flex items-center gap-3">
-                        {scenario.nodes.slice(0, 5).map((node, i) => (
-                          <div
-                            key={node.id}
-                            className="w-3 h-3 rounded-sm bg-primary/60"
-                            style={{ opacity: 1 - i * 0.15 }}
-                          />
-                        ))}
-                        {scenario.nodes.length > 5 && (
-                          <span className="text-xs text-muted-foreground font-mono">+{scenario.nodes.length - 5}</span>
-                        )}
-                      </div>
+                      {scenario.nodes.length > 0 ? (
+                        <div className="flex items-center gap-3">
+                          {scenario.nodes.slice(0, 5).map((node, i) => (
+                            <div
+                              key={node.id}
+                              className="w-3 h-3 rounded-sm bg-primary/60"
+                              style={{ opacity: 1 - i * 0.15 }}
+                            />
+                          ))}
+                          {scenario.nodes.length > 5 && (
+                            <span className="text-xs text-muted-foreground font-mono">+{scenario.nodes.length - 5}</span>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="text-center text-muted-foreground">
+                          <p className="text-xs">No topology available</p>
+                        </div>
+                      )}
                     </div>
 
-                    <Button
-                      onClick={() => onLaunch(scenario)}
-                      className="w-full bg-primary hover:bg-primary/90 text-primary-foreground gap-2"
-                    >
-                      <Play className="w-4 h-4" />
-                      Launch Simulation
-                    </Button>
+                    <div className="flex gap-2">
+                      <Button
+                        variant="outline"
+                        onClick={() => {
+                          setSelectedScenario(scenario)
+                          setConfigDialogOpen(true)
+                        }}
+                        disabled={scenario.nodes.length === 0}
+                        className="flex-1 gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        <Settings className="w-4 h-4" />
+                        Customize
+                      </Button>
+                      <Button
+                        onClick={() => onLaunch(scenario)}
+                        disabled={scenario.nodes.length === 0}
+                        className="flex-1 bg-primary hover:bg-primary/90 text-primary-foreground gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        <Play className="w-4 h-4" />
+                        Launch
+                      </Button>
+                    </div>
                   </CardContent>
                 </Card>
               </motion.div>
@@ -164,6 +255,19 @@ export function ScenarioLibrary({ onLaunch }: ScenarioLibraryProps) {
           })}
         </div>
       </div>
+
+      {/* Custom Configuration Dialog */}
+      {selectedScenario && (
+        <ScenarioConfigDialog
+          scenario={selectedScenario}
+          open={configDialogOpen}
+          onOpenChange={setConfigDialogOpen}
+          onSave={(customConfig, params) => {
+            // Launch the customized scenario
+            onLaunch(customConfig)
+          }}
+        />
+      )}
     </motion.div>
   )
 }

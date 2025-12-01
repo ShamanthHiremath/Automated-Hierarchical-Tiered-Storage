@@ -166,3 +166,18 @@
     linear-gradient(90deg, oklch(0.22 0.01 260 / 0.5) 1px, transparent 1px);
   background-size: 20px 20px;
 }
+
+/* Better text wrapping for AI assistant */
+.prose {
+  overflow-wrap: break-word;
+  word-wrap: break-word;
+  word-break: break-word;
+}
+
+.prose pre,
+.prose code {
+  overflow-wrap: break-word;
+  word-wrap: break-word;
+  word-break: break-word;
+  white-space: pre-wrap;
+}

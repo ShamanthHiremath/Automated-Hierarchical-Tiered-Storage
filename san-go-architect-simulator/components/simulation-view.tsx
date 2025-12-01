@@ -4,11 +4,13 @@ import { useState, useRef, useMemo, useEffect } from "react"
 import { motion } from "framer-motion"
 import { Canvas, useFrame } from "@react-three/fiber"
 import { OrbitControls, Text, Line, Environment } from "@react-three/drei"
-import { ArrowLeft, Activity, Zap, AlertTriangle } from "lucide-react"
+import { ArrowLeft, Activity, Zap, AlertTriangle, Info, Settings } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Switch } from "@/components/ui/switch"
 import { Label } from "@/components/ui/label"
+import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip"
+import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover"
 import type { ScenarioConfig, CanvasNode, NodeType } from "@/lib/types"
 import * as THREE from "three"
 
@@ -269,8 +271,19 @@ function SimulationScene({
   // Convert 2D positions to 3D with spacing
   const nodePositions = useMemo(() => {
     const positions: Record<string, [number, number, number]> = {}
+    
+    // Validate and calculate positions
+    if (!config.nodes || config.nodes.length === 0) {
+      return positions
+    }
+    
     config.nodes.forEach((node) => {
-      positions[node.id] = [(node.x - 3) * 1.5, (1 - node.y) * 1.2, 0]
+      // Ensure node has valid x and y coordinates
+      const x = typeof node.x === 'number' && !isNaN(node.x) ? node.x : 3
+      const y = typeof node.y === 'number' && !isNaN(node.y) ? node.y : 1
+      
+      // Transform to 3D coordinates (matching preset scenario transformation)
+      positions[node.id] = [(x - 3) * 1.5, (1 - y) * 1.2, 0]
     })
     return positions
   }, [config.nodes])
@@ -326,9 +339,31 @@ function SimulationScene({
 }
 
 export function SimulationView({ config, onExit }: SimulationViewProps) {
-  const [chaosEnabled, setChaosEnabled] = useState(false)
+  // Initialize chaos mode from custom params or default
+  const initialChaosEnabled = config.params?.anomalyEnabled ?? false
+  const [chaosEnabled, setChaosEnabled] = useState(initialChaosEnabled)
   const [visualPackets, setVisualPackets] = useState<Array<{ id: string, from: string, to: string }>>([])
   const wsRef = useRef<WebSocket | null>(null)
+  
+  // Get custom params or use defaults
+  const simulationDuration = config.params?.duration ?? 100
+
+  // Calculate failed connections when chaos mode is enabled
+  const failedControllerId = chaosEnabled ? config.nodes.find((n) => n.type === "controller")?.id : null
+  const failedConnections = useMemo(() => {
+    if (!chaosEnabled || !failedControllerId) return { count: 0, nodes: [] }
+    
+    const failed = config.connections.filter(
+      (conn) => conn.from === failedControllerId || conn.to === failedControllerId
+    )
+    const failedNodes = new Set<string>()
+    config.connections.forEach((conn) => {
+      if (conn.from === failedControllerId || conn.to === failedControllerId) {
+        failedNodes.add(conn.from === failedControllerId ? conn.to : conn.from)
+      }
+    })
+    return { count: failed.length, nodes: Array.from(failedNodes) }
+  }, [chaosEnabled, failedControllerId, config.connections])
 
   useEffect(() => {
     // Connect to WebSocket
@@ -343,7 +378,10 @@ export function SimulationView({ config, onExit }: SimulationViewProps) {
         config: {
           nodes: config.nodes.map(n => ({ id: n.id, type: n.type })),
           links: config.connections.map(c => [c.from, c.to]),
-          params: { duration: 100, anomaly_enabled: chaosEnabled }
+          params: { 
+            duration: simulationDuration, 
+            anomaly_enabled: chaosEnabled && config.supportsChaos 
+          }
         }
       }))
     }
@@ -374,7 +412,7 @@ export function SimulationView({ config, onExit }: SimulationViewProps) {
     return () => {
       ws.close()
     }
-  }, [config, chaosEnabled])
+  }, [config, chaosEnabled, simulationDuration])
 
   return (
     <motion.div
@@ -385,8 +423,16 @@ export function SimulationView({ config, onExit }: SimulationViewProps) {
       className="absolute inset-0 bg-background"
     >
       {/* 3D Canvas */}
-      <Canvas camera={{ position: [0, 2, 8], fov: 50 }} className="w-full h-full" gl={{ antialias: true }}>
-        <SimulationScene config={config} chaosEnabled={chaosEnabled} visualPackets={visualPackets} />
+      <Canvas 
+        camera={{ position: [0, 2, 8], fov: 50 }} 
+        className="w-full h-full" 
+        gl={{ antialias: true }}
+        onCreated={({ camera }) => {
+          // Ensure camera can see all nodes
+          camera.lookAt(0, 0, 0)
+        }}
+      >
+        <SimulationScene config={config} chaosEnabled={chaosEnabled} />
       </Canvas>
 
       {/* Top HUD */}
@@ -397,11 +443,18 @@ export function SimulationView({ config, onExit }: SimulationViewProps) {
           Exit Simulation
         </Button>
 
-        {/* Simulation Badge */}
-        <Badge className="bg-san-success/20 text-san-success border-san-success/30 gap-2 py-1.5 px-3">
-          <Activity className="w-3 h-3 animate-pulse" />
-          Simulation Active
-        </Badge>
+        <div className="flex items-center gap-2">
+          {config.params && (
+            <Badge variant="outline" className="bg-primary/10 text-primary border-primary/30 gap-1.5 py-1.5 px-3">
+              <Settings className="w-3 h-3" />
+              Custom Config
+            </Badge>
+          )}
+          <Badge className="bg-san-success/20 text-san-success border-san-success/30 gap-2 py-1.5 px-3">
+            <Activity className="w-3 h-3 animate-pulse" />
+            Simulation Active
+          </Badge>
+        </div>
 
         {/* Chaos Toggle */}
         {config.supportsChaos && (
@@ -434,10 +487,54 @@ export function SimulationView({ config, onExit }: SimulationViewProps) {
       <div className="absolute bottom-4 left-4 px-4 py-3 rounded-lg bg-background/80 backdrop-blur-sm border border-border">
         <div className="text-sm font-medium text-foreground">{config.name}</div>
         <div className="text-xs text-muted-foreground mt-0.5">{config.description}</div>
-        {config.iops && (
-          <div className="flex items-center gap-2 mt-2 text-xs">
-            <span className="text-muted-foreground">Target IOPS:</span>
-            <span className="font-mono text-accent">{config.iops.toLocaleString()}</span>
+        <div className="flex flex-col gap-1 mt-2 text-xs">
+          {(config.params?.iops ?? config.iops) && (
+            <div className="flex items-center gap-2">
+              <span className="text-muted-foreground">Target IOPS:</span>
+              <span className="font-mono text-accent">{(config.params?.iops ?? config.iops)?.toLocaleString()}</span>
+            </div>
+          )}
+          {config.params && (
+            <div className="flex items-center gap-2">
+              <span className="text-muted-foreground">Duration:</span>
+              <span className="font-mono text-accent">{simulationDuration}s</span>
+            </div>
+          )}
+        </div>
+        {chaosEnabled && failedConnections.count > 0 && (
+          <div className="flex items-start gap-2 mt-3 pt-3 border-t border-border">
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button variant="ghost" size="sm" className="h-auto p-1 text-destructive hover:text-destructive">
+                  <Info className="w-4 h-4" />
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent className="w-80">
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 text-destructive" />
+                    <h4 className="font-semibold text-sm">Connection Failure Detected</h4>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {failedConnections.count} connection{failedConnections.count > 1 ? 's' : ''} {failedConnections.count > 1 ? 'are' : 'is'} currently down due to controller failure in Chaos Mode.
+                  </p>
+                  <p className="text-xs text-muted-foreground mt-2">
+                    Data packets cannot reach the affected node{failedConnections.nodes.length > 1 ? 's' : ''}: <span className="font-mono text-foreground">{failedConnections.nodes.join(", ")}</span>
+                  </p>
+                  <p className="text-xs text-muted-foreground mt-2">
+                    This simulates a real-world failure scenario where traffic is disrupted until failover mechanisms activate.
+                  </p>
+                </div>
+              </PopoverContent>
+            </Popover>
+            <div className="flex-1">
+              <div className="text-xs text-destructive font-medium">
+                {failedConnections.count} Connection{failedConnections.count > 1 ? 's' : ''} Failed
+              </div>
+              <div className="text-[10px] text-muted-foreground mt-0.5">
+                Packets cannot reach affected nodes
+              </div>
+            </div>
           </div>
         )}
       </div>
