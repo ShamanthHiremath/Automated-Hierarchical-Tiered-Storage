@@ -187,7 +187,7 @@ export function ArchitectStudio({ onRunSimulation }: ArchitectStudioProps) {
           {
             role: "assistant",
             content:
-              "⚠️ Warning: I see a single point of failure. You have only one controller. Consider adding a redundant controller for high availability.",
+              "Warning: I see a single point of failure. You have only one controller. Consider adding a redundant controller for high availability.",
           },
         ])
       } else {
@@ -195,7 +195,7 @@ export function ArchitectStudio({ onRunSimulation }: ArchitectStudioProps) {
           ...prev,
           {
             role: "assistant",
-            content: "✅ Design validated successfully! Your topology looks good. Ready to run the simulation.",
+            content: "Design validated successfully! Your topology looks good. Ready to run the simulation.",
           },
         ])
       }
@@ -412,15 +412,15 @@ export function ArchitectStudio({ onRunSimulation }: ArchitectStudioProps) {
         </div>
 
         {/* Right AI Panel */}
-        <div className="w-72 border-l border-border flex flex-col bg-secondary/30">
+        <div className="w-96 border-l border-border flex flex-col bg-secondary/30 flex-shrink-0">
           <div className="p-4 border-b border-border flex items-center gap-2">
             <Bot className="w-5 h-5 text-primary" />
             <span className="font-medium text-sm text-foreground">AI Assistant</span>
           </div>
 
-          <div className="flex-1 min-h-0 relative">
-            <ScrollArea className="h-full w-full p-4">
-              <div className="space-y-3">
+          <div className="flex-1 min-h-0 overflow-hidden">
+            <ScrollArea className="h-full w-full">
+              <div className="space-y-3 p-4">
                 {aiMessages.map((msg, i) => (
                   <div
                     key={i}
@@ -432,16 +432,37 @@ export function ArchitectStudio({ onRunSimulation }: ArchitectStudioProps) {
                     )}
                   >
                     {msg.role === "assistant" ? (
-                      <div className="prose prose-xs dark:prose-invert max-w-none">
+                      <div className="prose prose-xs dark:prose-invert max-w-none break-words">
                         <ReactMarkdown
                           components={{
+                            p: ({ node, ...props }) => (
+                              <p className="mb-2 last:mb-0 break-words" {...props} />
+                            ),
                             pre: ({ node, ...props }) => (
-                              <div className="overflow-auto w-full my-2 bg-background/50 p-2 rounded-md">
-                                <pre {...props} />
+                              <div className="overflow-x-auto w-full my-2 bg-background/50 p-2 rounded-md max-w-full">
+                                <pre className="whitespace-pre-wrap break-words" {...props} />
                               </div>
                             ),
-                            code: ({ node, ...props }) => (
-                              <code className="bg-background/50 px-1 py-0.5 rounded" {...props} />
+                            code: ({ node, inline, ...props }) =>
+                              inline ? (
+                                <code className="bg-background/50 px-1 py-0.5 rounded break-words" {...props} />
+                              ) : (
+                                <code className="block bg-background/50 px-2 py-1 rounded break-words whitespace-pre-wrap" {...props} />
+                              ),
+                            ul: ({ node, ...props }) => (
+                              <ul className="list-disc list-inside mb-2 space-y-1" {...props} />
+                            ),
+                            ol: ({ node, ...props }) => (
+                              <ol className="list-decimal list-inside mb-2 space-y-1" {...props} />
+                            ),
+                            li: ({ node, ...props }) => (
+                              <li className="break-words" {...props} />
+                            ),
+                            strong: ({ node, ...props }) => (
+                              <strong className="font-semibold break-words" {...props} />
+                            ),
+                            em: ({ node, ...props }) => (
+                              <em className="italic break-words" {...props} />
                             ),
                           }}
                         >
@@ -449,7 +470,7 @@ export function ArchitectStudio({ onRunSimulation }: ArchitectStudioProps) {
                         </ReactMarkdown>
                       </div>
                     ) : (
-                      msg.content
+                      <div className="break-words">{msg.content}</div>
                     )}
                   </div>
                 ))}
@@ -458,13 +479,13 @@ export function ArchitectStudio({ onRunSimulation }: ArchitectStudioProps) {
             </ScrollArea>
           </div>
 
-          <form onSubmit={handleAiSubmit} className="p-3 border-t border-border">
+          <form onSubmit={handleAiSubmit} className="p-3 border-t border-border flex-shrink-0">
             <div className="flex gap-2">
               <Input
                 value={aiInput}
                 onChange={(e) => setAiInput(e.target.value)}
                 placeholder="Ask about your design..."
-                className="text-xs h-8 bg-input"
+                className="text-xs h-8 bg-input flex-1 min-w-0"
               />
               <Button type="submit" size="icon" className="h-8 w-8 shrink-0">
                 <Send className="w-3 h-3" />
