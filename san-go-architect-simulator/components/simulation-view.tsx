@@ -304,8 +304,13 @@ function SimulationScene({
       const x = typeof node.x === 'number' && !isNaN(node.x) ? node.x : 3
       const y = typeof node.y === 'number' && !isNaN(node.y) ? node.y : 1
 
-      // Transform to 3D coordinates (matching preset scenario transformation)
-      positions[node.id] = [(x - 3) * 1.5, (1 - y) * 1.2, 0]
+      // Transform to 3D coordinates using auto-scaling
+      // Invert Y because screen Y is down, 3D Y is up
+      positions[node.id] = [
+        (x - centerX) * scale,
+        -(y - centerY) * scale,
+        0
+      ]
     })
     return positions
   }, [config.nodes])
