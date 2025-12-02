@@ -266,11 +266,39 @@ function SimulationScene({
   config: ScenarioConfig
   chaosEnabled: boolean
 }) {
-  // Convert 2D positions to 3D with spacing
+  // Convert 2D positions to 3D with auto-scaling
   const nodePositions = useMemo(() => {
+    if (config.nodes.length === 0) return {}
+
+    // Calculate bounding box
+    let minX = Infinity, maxX = -Infinity
+    let minY = Infinity, maxY = -Infinity
+
+    config.nodes.forEach(node => {
+      minX = Math.min(minX, node.x)
+      maxX = Math.max(maxX, node.x)
+      minY = Math.min(minY, node.y)
+      maxY = Math.max(maxY, node.y)
+    })
+
+    const width = maxX - minX || 1
+    const height = maxY - minY || 1
+    const centerX = (minX + maxX) / 2
+    const centerY = (minY + maxY) / 2
+
+    // Target view area (approx -5 to 5 horizontally)
+    const targetWidth = 10
+    const scale = Math.min(targetWidth / width, 6 / height) * 0.8 // 0.8 padding factor
+
     const positions: Record<string, [number, number, number]> = {}
     config.nodes.forEach((node) => {
-      positions[node.id] = [(node.x - 3) * 1.5, (1 - node.y) * 1.2, 0]
+      // Normalize to center and scale
+      // Invert Y because screen Y is down, 3D Y is up
+      positions[node.id] = [
+        (node.x - centerX) * scale,
+        -(node.y - centerY) * scale,
+        0
+      ]
     })
     return positions
   }, [config.nodes])
